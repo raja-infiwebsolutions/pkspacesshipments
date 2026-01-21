@@ -19,11 +19,6 @@ class Command(BaseCommand):
             help='Skip detailed sales order and item population, only create projects',
         )
         parser.add_argument(
-            '--use-sample-data',
-            action='store_true',
-            help='Use sample JSON data instead of live API calls',
-        )
-        parser.add_argument(
             '--exporter-name',
             type=str,
             default='PK SPACES',
@@ -32,103 +27,17 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         skip_details = options['skip_details']
-        use_sample_data = options['use_sample_data']
         exporter_name = options['exporter_name']
 
         self.stdout.write("Starting Project data population...")
 
         try:
-            if use_sample_data:
-                self.populate_from_sample_data(skip_details, exporter_name)
-            else:
-                self.populate_from_api(skip_details, exporter_name)
-
+            self.populate_from_api(skip_details, exporter_name)
             self.stdout.write(self.style.SUCCESS("Project data population completed successfully."))
 
         except Exception as e:
             self.stderr.write(self.style.ERROR(f"Error: {str(e)}"))
             logger.error(f"Project population failed: {str(e)}")
-
-    def populate_from_sample_data(self, skip_details, exporter_name='PK SPACES'):
-        """Populate projects from sample JSON data with correct mapping"""
-        sample_file = "D:\\pkspacesshipments\\jsons\\sample_deals.json"
-
-        if not os.path.exists(sample_file):
-            self.stderr.write(f"Sample data file not found: {sample_file}")
-            return
-
-        with open(sample_file, 'r') as f:
-            data = json.load(f)
-
-        with transaction.atomic():
-            # Get or create exporter party with provided name
-            exporter, created = Party.objects.get_or_create(
-                name=exporter_name,
-                party_type="exporter",
-                defaults={"address": "", "email": "", "phone": ""}
-            )
-            if created:
-                self.stdout.write(f"Created exporter: {exporter_name}")
-            else:
-                self.stdout.write(f"Using existing exporter: {exporter_name}")
-
-            for deal_data in data.get("data", []):
-                deal_id = deal_data["id"]
-                deal_number = deal_data.get("Deal_ID_Number")
-                project_name = deal_data.get("Project_Name", "") or deal_data.get("Deal_Name", "")
-                project_scope = deal_data.get("Project_Scope", "")
-                description = deal_data.get("Description", "")
-                project_location = deal_data.get("Project_Location", "")
-                created_time = deal_data.get("Created_Time")
-
-                # Validate deal_number is not None or empty
-                if not deal_number:
-                    self.stdout.write(f"Warning: Deal {deal_id} has no Deal_ID_Number, skipping")
-                    continue
-
-                # Validate project_name is not None or empty (fallback to Deal_Name if needed)
-                if not project_name:
-                    self.stdout.write(f"Warning: Deal {deal_id} has no Project_Name or Deal_Name, skipping")
-                    continue
-
-                deal_number_str = str(deal_number)
-                
-                # 1. Get or create BUYER party from Account_Name
-                buyer = self._get_or_create_party_from_data(
-                    deal_data.get("Account_Name"), 
-                    "buyer"
-                )
-                
-                # 2. Resolve destination_country from Project_Location
-                destination_country = None
-                if project_location:
-                    try:
-                        destination_country = Country.objects.get(name__iexact=project_location)
-                    except Country.DoesNotExist:
-                        self.stdout.write(f"Warning: Country '{project_location}' not found for project {deal_number}")
-                
-                # 3. Update or create project with correct mappings
-                project, created = Project.objects.update_or_create(
-                    zoho_deal_id=deal_id,
-                    defaults={
-                        "deal_number": deal_number_str,
-                        "name": project_name,
-                        "industry": (project_scope or "")[:100],
-                        "export_purpose": (description or "")[:100],
-                        "buyer": buyer,
-                        "exporter": exporter,
-                        "destination_country": destination_country,
-                    }
-                )
-                
-                if created:
-                    self.stdout.write(f"Created project: {project_name} (deal #{deal_number})")
-                else:
-                    self.stdout.write(f"Updated project: {project_name} (deal #{deal_number})")
-
-                if not skip_details:
-                    # For sample data, we don't have detailed SO/item data
-                    pass
 
     def _get_or_create_party_from_data(self, party_data, party_type):
         """Helper to create or get a party from Zoho data dict"""

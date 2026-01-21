@@ -13,11 +13,6 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            '--use-sample-data',
-            action='store_true',
-            help='Use sample JSON data instead of live API calls',
-        )
-        parser.add_argument(
             '--batch-size',
             type=int,
             default=50,
@@ -25,80 +20,17 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        use_sample_data = options['use_sample_data']
         batch_size = options['batch_size']
 
         self.stdout.write("Starting invoice fetching for existing sales orders...")
 
         try:
-            if use_sample_data:
-                self.fetch_from_sample_data()
-            else:
-                self.fetch_from_api(batch_size)
-
+            self.fetch_from_api(batch_size)
             self.stdout.write(self.style.SUCCESS("Invoice fetching completed successfully."))
 
         except Exception as e:
             self.stderr.write(self.style.ERROR(f"Error: {str(e)}"))
             logger.error(f"Invoice fetching failed: {str(e)}")
-
-    def fetch_from_sample_data(self):
-        """Fetch invoices from sample JSON data"""
-        sample_file = "D:\\pkspacesshipments\\jsons\\sample_invoice_detail.json"
-
-        if not os.path.exists(sample_file):
-            self.stderr.write(f"Sample data file not found: {sample_file}")
-            return
-
-        with open(sample_file, 'r') as f:
-            content = f.read()
-
-        # Remove the extra text at the beginning if present
-        if content.startswith("20 objects imported"):
-            # Find the start of JSON
-            json_start = content.find('{')
-            if json_start != -1:
-                content = content[json_start:]
-
-        try:
-            data = json.loads(content)
-        except json.JSONDecodeError as e:
-            self.stderr.write(f"JSON parsing error: {str(e)}")
-            return
-
-        invoice_data = data.get("invoice", {})
-        salesorder_id = invoice_data.get("salesorder_id")
-
-        if not salesorder_id:
-            self.stderr.write("No salesorder_id found in sample invoice data")
-            return
-
-        # Check if sales order exists in DB
-        try:
-            sales_order = SalesOrder.objects.get(zoho_id=salesorder_id)
-            self.stdout.write(f"Found matching sales order: {sales_order.order_number}")
-        except SalesOrder.DoesNotExist:
-            self.stderr.write(f"No sales order found with zoho_id: {salesorder_id}")
-            return
-
-        # Create invoice
-        invoice, created = Invoice.objects.update_or_create(
-            invoice_id=invoice_data["invoice_id"],
-            defaults={
-                "invoice_number": invoice_data["invoice_number"],
-                "sales_order": sales_order,
-                "export_date": invoice_data["date"],
-                "reference_number": invoice_data.get("reference_number"),
-            }
-        )
-
-        if created:
-            self.stdout.write(f"Created invoice: {invoice.invoice_number}")
-        else:
-            self.stdout.write(f"Updated invoice: {invoice.invoice_number}")
-
-        # Fetch and create packing list items from invoice line items
-        self._create_packing_list_items(invoice, invoice_data.get("line_items", []))
 
     def fetch_from_api(self, batch_size):
         """Fetch invoices from Zoho API for existing sales orders"""

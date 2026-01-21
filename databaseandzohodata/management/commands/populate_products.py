@@ -14,11 +14,6 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            '--use-sample-data',
-            action='store_true',
-            help='Use sample JSON data instead of live API calls',
-        )
-        parser.add_argument(
             '--start-page',
             type=int,
             default=1,
@@ -26,53 +21,17 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        use_sample_data = options['use_sample_data']
+        start_page = options['start_page']
 
         self.stdout.write("Starting ZohoProduct data population...")
 
         try:
-            if use_sample_data:
-                self.populate_from_sample_data()
-            else:
-                start_page = options['start_page']
-                self.populate_from_api(start_page=start_page)
-
+            self.populate_from_api(start_page=start_page)
             self.stdout.write(self.style.SUCCESS("ZohoProduct data population completed successfully."))
 
         except Exception as e:
             self.stderr.write(self.style.ERROR(f"Error: {str(e)}"))
             logger.error(f"ZohoProduct population failed: {str(e)}")
-
-    def populate_from_sample_data(self):
-        """Populate products from sample JSON data"""
-        sample_file = "D:\\pkspacesshipments\\jsons\\sample_item.json"
-
-        if not os.path.exists(sample_file):
-            self.stderr.write(f"Sample data file not found: {sample_file}")
-            return
-
-        with open(sample_file, 'r') as f:
-            content = f.read()
-        
-        # Remove the "N objects imported automatically" line if present
-        if content.startswith("18 objects imported") or content.startswith("17 objects imported"):
-            json_start = content.find('\n')
-            if json_start != -1:
-                content = content[json_start+1:]
-        
-        try:
-            data = json.loads(content)
-        except json.JSONDecodeError as e:
-            self.stderr.write(f"JSON parsing error: {str(e)}")
-            return
-
-        try:
-            with transaction.atomic():
-                item_data = data.get("item", {})
-                self._create_or_update_product(item_data)
-        except Exception as e:
-            self.stdout.write(f"Error processing product: {str(e)}")
-            logger.error(f"Error processing product: {str(e)}")
 
     def populate_from_api(self, start_page=1):
         """Populate products from live Zoho API"""

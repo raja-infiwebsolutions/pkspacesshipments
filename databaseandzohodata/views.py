@@ -169,14 +169,10 @@ def sync_countries_view(request):
     })
 
 def sync_projects_view(request):
-    """Sync projects from Zoho or sample data"""
-    use_sample = request.GET.get('use_sample', 'false').lower() == 'true'
+    """Sync projects from Zoho"""
     exporter_name = request.GET.get('exporter_name', 'PK SPACES')
     try:
-        if use_sample:
-            call_command('populate_projects', use_sample_data=True, exporter_name=exporter_name)
-        else:
-            call_command('populate_projects', exporter_name=exporter_name)
+        call_command('populate_projects', exporter_name=exporter_name)
         count = Project.objects.count()
         return JsonResponse({"status": "success", "message": f"Projects synced successfully. Total projects: {count}"})
     except Exception as e:
@@ -185,7 +181,7 @@ def sync_projects_view(request):
         return JsonResponse({"status": "error", "message": f"Sync failed: {str(e)}", "error_detail": error_detail}, status=500)
 
 def sync_products_view(request):
-    """Sync products from Zoho or sample data"""
+    """Sync products from Zoho"""
     # Check if sync is already running
     lock_id = "products_sync_lock"
     acquire_lock = lambda: cache.add(lock_id, "true", timeout=60*15) # 15 minute lock
@@ -195,14 +191,10 @@ def sync_products_view(request):
         return JsonResponse({"status": "error", "message": "Sync is already in progress. Please wait."}, status=409)
 
     # Removed outer transaction to allow incremental saves by the command
-    use_sample = request.GET.get('use_sample', 'false').lower() == 'true'
     start_page = int(request.GET.get('page', 1))
     
     try:
-        if use_sample:
-            call_command('populate_products', use_sample_data=True)
-        else:
-            call_command('populate_products', start_page=start_page)
+        call_command('populate_products', start_page=start_page)
         return JsonResponse({"status": "success", "message": "Products synced successfully"})
     except IntegrityError as e:
         return JsonResponse({"status": "error", "message": f"Duplicate product detected: {str(e)}"}, status=400)
@@ -213,12 +205,8 @@ def sync_products_view(request):
 
 def sync_invoices_view(request):
     """Sync invoices for existing sales orders"""
-    use_sample = request.GET.get('use_sample', 'false').lower() == 'true'
     try:
-        if use_sample:
-            call_command('fetch_invoices', use_sample_data=True)
-        else:
-            call_command('fetch_invoices')
+        call_command('fetch_invoices')
         return JsonResponse({"status": "success", "message": "Invoices synced"})
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
